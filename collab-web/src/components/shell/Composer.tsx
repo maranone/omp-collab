@@ -1,8 +1,10 @@
 import type { CollabUiRequest } from "@oh-my-pi/pi-wire";
-import { SendHorizontal, Square } from "lucide-react";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { classifyImageFile, encodeImageFile, MAX_ATTACHMENTS, type EncodedAttachment } from "../../lib/attachments";
 import type { ConnectionPhase, GuestClient } from "../../lib/client";
+import { fmtBytes } from "../../lib/format";
 
 export interface ComposerProps {
 	client: GuestClient;
@@ -60,6 +62,16 @@ function useCompositionGuard(): {
 		}, 0);
 	}, []);
 	return { composingRef, onCompositionStart, onCompositionEnd };
+}
+
+/** A picked/pasted image queued for the next prompt. */
+interface Attachment extends EncodedAttachment {
+	id: number;
+}
+
+/** Revokes the thumbnail object URL; data: previews need no release. */
+function releasePreview(attachment: Attachment): void {
+	if (attachment.previewUrl.startsWith("blob:")) URL.revokeObjectURL(attachment.previewUrl);
 }
 
 interface AskEditorProps {
@@ -126,31 +138,110 @@ export const Composer = memo(function Composer({
 	queuedMessageCount,
 }: ComposerProps): ReactNode {
 	const [text, setText] = useState("");
+	const [attachments, setAttachments] = useState<Attachment[]>([]);
+	const [dropping, setDropping] = useState(false);
 	const taRef = useRef<HTMLTextAreaElement | null>(null);
+	const fileRef = useRef<HTMLInputElement | null>(null);
+	const attachSeq = useRef(0);
 	const { composingRef, onCompositionStart, onCompositionEnd } = useCompositionGuard();
 
 	const live = phase === "live";
 	const canPrompt = live && !readOnly;
 	const busy = working;
 	const queued = queuedMessageCount;
-	const canSend = canPrompt && text.trim().length > 0;
+	const canSend = canPrompt && (text.trim().length > 0 || attachments.length > 0);
 
 	useLayoutEffect(() => {
 		autosize(taRef.current);
 	}, [text, uiRequest?.reqId]);
 
+	const addFiles = useCallback(
+		(files: readonly File[]): void => {
+			if (!canPrompt || files.length === 0) return;
+			const room = Math.max(0, MAX_ATTACHMENTS - attachments.length);
+			if (room === 0) {
+				client.notify("warning", `At most ${MAX_ATTACHMENTS} images per prompt`);
+				return;
+			}
+			const accepted: File[] = [];
+			const rejected: string[] = [];
+			for (const file of files) {
+				const label = file.name || "image";
+				if (accepted.length >= room) {
+					rejected.push(`${label} (limit ${MAX_ATTACHMENTS})`);
+					continue;
+				}
+				const check = classifyImageFile(file);
+				if (check.ok) accepted.push(file);
+				else rejected.push(`${label}: ${check.reason}`);
+			}
+			if (rejected.length > 0) client.notify("error", `Attachment skipped — ${rejected.join(", ")}`);
+			if (accepted.length === 0) return;
+			void (async () => {
+				const results = await Promise.allSettled(accepted.map(file => encodeImageFile(file)));
+				const encoded: Attachment[] = [];
+				results.forEach((result, index) => {
+					const label = accepted[index].name || `image ${index + 1}`;
+					if (result.status === "fulfilled") {
+						encoded.push({ ...result.value, id: ++attachSeq.current, name: result.value.name || label });
+					} else {
+						client.notify("error", `Could not attach ${label} — ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`);
+					}
+				});
+				if (encoded.length > 0) setAttachments(prev => [...prev, ...encoded].slice(0, MAX_ATTACHMENTS));
+			})();
+		},
+		[canPrompt, client, attachments.length],
+	);
+
+	const removeAttachment = useCallback(
+		(id: number): void => {
+			const target = attachments.find(attachment => attachment.id === id);
+			if (target) releasePreview(target);
+			setAttachments(prev => prev.filter(attachment => attachment.id !== id));
+		},
+		[attachments],
+	);
+
+	const clearAttachments = useCallback((): void => {
+		for (const attachment of attachments) releasePreview(attachment);
+		setAttachments([]);
+	}, [attachments]);
+
 	const send = useCallback((): void => {
 		const trimmed = text.trim();
-		if (!trimmed || !live || readOnly) return;
-		client.sendPrompt(trimmed);
+		if (!live || readOnly) return;
+		if (!trimmed && attachments.length === 0) return;
+		client.sendPrompt(trimmed, attachments.map(attachment => attachment.image));
 		setText("");
-	}, [client, live, readOnly, text]);
+		clearAttachments();
+	}, [client, live, readOnly, text, attachments, clearAttachments]);
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
 		if (shouldSubmitOnEnter(e, composingRef.current)) {
 			e.preventDefault();
 			send();
 		}
+	};
+
+	const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>): void => {
+		const images = Array.from(e.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"));
+		if (images.length === 0) return;
+		e.preventDefault();
+		addFiles(images);
+	};
+
+	const onDragOver = (e: DragEvent<HTMLDivElement>): void => {
+		if (!canPrompt || !Array.from(e.dataTransfer.types).includes("Files")) return;
+		e.preventDefault();
+		if (!dropping) setDropping(true);
+	};
+
+	const onDrop = (e: DragEvent<HTMLDivElement>): void => {
+		e.preventDefault();
+		setDropping(false);
+		const files = Array.from(e.dataTransfer.files);
+		if (files.length > 0) addFiles(files);
 	};
 
 	if (uiRequest && canPrompt) {
@@ -210,7 +301,38 @@ export const Composer = memo(function Composer({
 	}
 
 	return (
-		<div className="sh-composer">
+		<div
+			className={`sh-composer${dropping ? " sh-composer-drop" : ""}`}
+			onDragOver={onDragOver}
+			onDragLeave={() => setDropping(false)}
+			onDrop={onDrop}
+		>
+			{attachments.length > 0 && (
+				<div className="sh-attach-strip">
+					{attachments.map(attachment => (
+						<div className="sh-attach-item" key={attachment.id}>
+							<img className="sh-attach-thumb" src={attachment.previewUrl} alt={attachment.name} />
+							<div className="sh-attach-meta">
+								<span className="sh-attach-name" title={attachment.name}>
+									{attachment.name}
+								</span>
+								<span className="sh-attach-size">
+									{fmtBytes(attachment.bytes)}
+									{attachment.downscaled ? " · resized" : ""}
+								</span>
+							</div>
+							<button
+								type="button"
+								className="sh-attach-remove"
+								onClick={() => removeAttachment(attachment.id)}
+								title={`remove ${attachment.name}`}
+							>
+								<X size={11} />
+							</button>
+						</div>
+					))}
+				</div>
+			)}
 			<div className="sh-composer-inner">
 				<textarea
 					ref={taRef}
@@ -218,6 +340,7 @@ export const Composer = memo(function Composer({
 					value={text}
 					onChange={e => setText(e.target.value)}
 					onKeyDown={onKeyDown}
+					onPaste={onPaste}
 					onCompositionStart={onCompositionStart}
 					onCompositionEnd={onCompositionEnd}
 					placeholder={
@@ -248,6 +371,16 @@ export const Composer = memo(function Composer({
 							<Square size={11} /> <span className="sh-btn-label">Stop</span>
 						</button>
 					)}
+					{canPrompt && (
+						<button
+							type="button"
+							className="sh-btn sh-btn-icon"
+							onClick={() => fileRef.current?.click()}
+							title="attach image (paste or drop works too)"
+						>
+							<ImagePlus size={14} />
+						</button>
+					)}
 					<button
 						type="button"
 						className="sh-btn sh-btn-primary"
@@ -259,6 +392,18 @@ export const Composer = memo(function Composer({
 					</button>
 				</div>
 			</div>
+			<input
+				ref={fileRef}
+				type="file"
+				accept="image/*"
+				multiple
+				hidden
+				onChange={e => {
+					const files = Array.from(e.target.files ?? []);
+					e.target.value = "";
+					addFiles(files);
+				}}
+			/>
 		</div>
 	);
 });

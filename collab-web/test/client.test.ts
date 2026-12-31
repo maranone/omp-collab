@@ -4,6 +4,7 @@ import type {
 	AssistantMessage,
 	GuestFrame,
 	HostFrame,
+	ImageContent,
 	SessionEntry,
 	SessionHeader,
 	SessionState,
@@ -439,6 +440,27 @@ describe("GuestClient frame apply", () => {
 			client.sendUiResponse(7, "Yes");
 			expect(sent).toEqual([{ t: "ui-response", reqId: 7, value: "Yes" }]);
 			expect(client.getSnapshot().uiRequest).toBeNull();
+		} finally {
+			sendSpy.mockRestore();
+		}
+	});
+
+	it("sends prompt frames with images only when attachments are present", () => {
+		const sent: GuestFrame[] = [];
+		const sendSpy = vi.spyOn(CollabSocket.prototype, "send").mockImplementation((frame: GuestFrame) => {
+			sent.push(frame);
+		});
+		try {
+			const client = liveClient();
+			const image: ImageContent = { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" };
+			client.sendPrompt("hi");
+			client.sendPrompt("look at this", [image]);
+			client.sendPrompt("look", []);
+			expect(sent).toEqual([
+				{ t: "prompt", text: "hi" },
+				{ t: "prompt", text: "look at this", images: [image] },
+				{ t: "prompt", text: "look" },
+			]);
 		} finally {
 			sendSpy.mockRestore();
 		}

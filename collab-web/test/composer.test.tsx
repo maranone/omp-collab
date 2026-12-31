@@ -72,6 +72,22 @@ function keydown(key: string, opts: { shiftKey?: boolean; isComposing?: boolean 
 	} as KeyEvt;
 }
 
+describe("Composer image attachments", () => {
+	it("offers the attach control and a hidden file input to writable guests", () => {
+		const html = renderToStaticMarkup(<Composer {...props(null)} />);
+
+		expect(html).toContain("attach image (paste or drop works too)");
+		expect(html).toContain('type="file"');
+		expect(html).toContain("accept=\"image/*\"");
+	});
+
+	it("hides the attach control from read-only guests", () => {
+		const html = renderToStaticMarkup(<Composer {...props(null)} readOnly />);
+
+		expect(html).not.toContain("attach image");
+	});
+});
+
 describe("shouldSubmitOnEnter IME guard", () => {
 	it("submits on a plain Enter with no composition", () => {
 		expect(shouldSubmitOnEnter(keydown("Enter"), false)).toBe(true);

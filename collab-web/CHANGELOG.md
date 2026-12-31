@@ -5,6 +5,8 @@
 ### Added
 
 - Feed media renders inline: ```` ```svg ```` blocks are sanitized and drawn as live inline art, ```` ```mp4 ````/```` ```video ````/```` ```image ```` fences carrying base64 or `data:` payloads embed an image/video player, and Markdown media links (`![…](…)`) with `data:image/*`, `data:video/*`, or `http(s)` media URLs render as inline images/players instead of broken markup.
+- Audio playback in the feed: ```` ```mp3 ````/```` ```wav ````/```` ```ogg ````/```` ```m4a ````/```` ```flac ````/```` ```opus ````/```` ```audio ```` fences (with magic-number sniffing for bare ```` ```audio ````) and `![…](…)` media links with `data:audio/*` or `http(s)` audio URLs render a native `<audio>` player.
+- Guest image attachments: the composer accepts images by paste, file picker, or drag-and-drop (up to four per prompt), resizes oversized ones through a canvas so the host's 1 MB replication ceiling does not truncate them on the way back, and rides the prompt frame's existing `images` field — rejected files surface as toasts.
 
 ### Changed
 

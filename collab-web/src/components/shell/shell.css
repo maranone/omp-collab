@@ -525,6 +525,81 @@
 	flex: none;
 }
 
+/* ---- attachments (guest → host images) ---- */
+
+.sh-composer-drop .sh-composer-inner {
+	box-shadow:
+		0 0 0 3px var(--ring-soft),
+		var(--shadow-card);
+}
+
+.sh-attach-strip {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 0 2px 8px;
+}
+
+.sh-attach-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 260px;
+	padding: 5px 6px;
+	background: var(--bg-raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+.sh-attach-thumb {
+	width: 40px;
+	height: 40px;
+	flex: none;
+	object-fit: cover;
+	background: var(--bg);
+	border-radius: var(--radius-sm);
+}
+
+.sh-attach-meta {
+	display: grid;
+	gap: 1px;
+	min-width: 0;
+}
+
+.sh-attach-name {
+	max-width: 160px;
+	overflow: hidden;
+	color: var(--fg);
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sh-attach-size {
+	color: var(--fg-faint);
+	font-size: 11px;
+}
+
+.sh-attach-remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	flex: none;
+	padding: 0;
+	color: var(--fg-muted);
+	background: transparent;
+	border: 0;
+	border-radius: var(--radius);
+	cursor: pointer;
+}
+
+.sh-attach-remove:hover {
+	color: var(--fg);
+	background: var(--hover);
+}
+
 .sh-composer-ask {
 	display: grid;
 	gap: 10px;

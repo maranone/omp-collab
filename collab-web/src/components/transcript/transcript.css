@@ -114,6 +114,12 @@
 	background: #000;
 }
 
+.tr-md .tr-audio {
+	display: block;
+	width: min(100%, 480px);
+	margin: 6px 0;
+}
+
 .tr-md .tr-svg {
 	margin: 6px 0;
 	overflow-x: auto;

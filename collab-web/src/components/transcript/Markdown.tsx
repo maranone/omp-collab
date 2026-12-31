@@ -63,13 +63,14 @@ const MAX_INLINE_SVG_CHARS = 400_000;
 const MAX_DATA_URI_CHARS = 12_000_000;
 
 /** Classify a Markdown image/media `src` into an embeddable kind. */
-function safeMediaSrc(href: string): { kind: "image" | "video"; src: string } | null {
+function safeMediaSrc(href: string): { kind: "image" | "video" | "audio"; src: string } | null {
 	const trimmed = href.trim();
 	if (trimmed.startsWith("data:")) {
 		if (trimmed.length > MAX_DATA_URI_CHARS) return null;
 		const mime = (/^data:([^;,]+)/i.exec(trimmed)?.[1] ?? "").toLowerCase();
 		if (mime.startsWith("image/")) return { kind: "image", src: trimmed };
 		if (mime.startsWith("video/")) return { kind: "video", src: trimmed };
+		if (mime.startsWith("audio/")) return { kind: "audio", src: trimmed };
 		return null; // data:text/html, data:script, …
 	}
 	let protocol: string;
@@ -80,6 +81,7 @@ function safeMediaSrc(href: string): { kind: "image" | "video"; src: string } | 
 	}
 	if (protocol !== "https:" && protocol !== "http:") return null;
 	if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(trimmed)) return { kind: "video", src: trimmed };
+	if (/\.(mp3|wav|ogg|oga|m4a|flac|opus)(\?|#|$)/i.test(trimmed)) return { kind: "audio", src: trimmed };
 	return { kind: "image", src: trimmed };
 }
 
@@ -92,12 +94,22 @@ function sniffImageMime(b64: string): string {
 	return "image/png";
 }
 
+/** Magic-number sniff for raw base64 audio payloads; defaults to MPEG. */
+function sniffAudioMime(b64: string): string {
+	if (b64.startsWith("UklGR")) return "audio/wav"; // RIFF….WAVE
+	if (b64.startsWith("OggS")) return "audio/ogg";
+	if (b64.startsWith("ZkxhQw")) return "audio/flac"; // fLaC
+	if (b64.startsWith("T2B1Uw")) return "audio/opus"; // OpusHead
+	if (b64.startsWith("SUk0")) return "audio/mpeg"; // ID3
+	return "audio/mpeg";
+}
+
 /** Turn a fenced media body (bare base64 or a full data: URI) into a usable src. */
 function fencedMediaSrc(body: string, lang: string): string | null {
 	const trimmed = body.trim();
 	if (trimmed.startsWith("data:")) {
 		const mime = (/^data:([^;,]+)/i.exec(trimmed)?.[1] ?? "").toLowerCase();
-		const ok = lang === "svg" ? mime.startsWith("image/svg") : /^(image|video)\//.test(mime);
+		const ok = lang === "svg" ? mime.startsWith("image/svg") : /^(image|video|audio)\//.test(mime);
 		return ok && trimmed.length <= MAX_DATA_URI_CHARS ? trimmed : null;
 	}
 	if (!/^[A-Za-z0-9+/]+[\s\r\n]*[A-Za-z0-9+/]*={0,2}$/.test(trimmed)) return null;
@@ -106,6 +118,13 @@ function fencedMediaSrc(body: string, lang: string): string | null {
 	if (lang === "image" || lang === "img") return `data:${sniffImageMime(b64)};base64,${b64}`;
 	if (lang === "webm") return `data:video/webm;base64,${b64}`;
 	if (lang === "mov") return `data:video/quicktime;base64,${b64}`;
+	if (lang === "mp3") return `data:audio/mpeg;base64,${b64}`;
+	if (lang === "wav") return `data:audio/wav;base64,${b64}`;
+	if (lang === "ogg" || lang === "oga") return `data:audio/ogg;base64,${b64}`;
+	if (lang === "m4a") return `data:audio/mp4;base64,${b64}`;
+	if (lang === "flac") return `data:audio/flac;base64,${b64}`;
+	if (lang === "opus") return `data:audio/opus;base64,${b64}`;
+	if (lang === "audio") return `data:${sniffAudioMime(b64)};base64,${b64}`;
 	return `data:video/mp4;base64,${b64}`;
 }
 
@@ -209,8 +228,8 @@ const md = new Marked({
 			const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
 			return `<a href="${escapeHtml(url)}"${titleAttr} target="_blank" rel="noopener">${inner}</a>`;
 		},
-		// Media fences: ```svg renders inline (sanitized), ```mp4/```video/```image
-		// embed data-URI players, everything else keeps the default code block.
+		// Media fences: ```svg renders inline (sanitized), ```mp4/```video/```image/
+		// ```mp3/```wav/… embed data-URI players, everything else keeps the code block.
 		code(token) {
 			const text = token.text;
 			const lang = (token.lang ?? "").match(/^\S*/)?.[0].toLowerCase() ?? "";
@@ -222,6 +241,10 @@ const md = new Marked({
 				const src = fencedMediaSrc(text, lang);
 				if (src !== null) return `<video class="tr-video" controls preload="metadata" src="${escapeHtml(src)}"></video>\n`;
 			}
+			if (lang === "mp3" || lang === "wav" || lang === "ogg" || lang === "oga" || lang === "m4a" || lang === "flac" || lang === "opus" || lang === "audio") {
+				const src = fencedMediaSrc(text, lang);
+				if (src !== null) return `<audio class="tr-audio" controls preload="none" src="${escapeHtml(src)}"></audio>\n`;
+			}
 			if (lang === "image" || lang === "img") {
 				const src = fencedMediaSrc(text, lang);
 				if (src !== null) return `<img class="tr-img" alt="" src="${escapeHtml(src)}">\n`;
@@ -230,12 +253,13 @@ const md = new Marked({
 			const language = (token.lang ?? "").match(/^\S*/)?.[0] ?? "";
 			return `<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${code}${text.endsWith("\n") ? "" : "\n"}</code></pre>\n`;
 		},
-		// Markdown media: data: images/videos and http(s) media URLs embed inline;
-		// other schemes collapse to the alt text, like unsafe links do.
+		// Markdown media: data: images/videos/audio and http(s) media URLs embed
+		// inline; other schemes collapse to the alt text, like unsafe links do.
 		image({ href, title, text }) {
 			const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
 			const media = safeMediaSrc(href ?? "");
 			if (media?.kind === "video") return `<video class="tr-video" controls preload="metadata" src="${escapeHtml(media.src)}"${titleAttr}></video>`;
+			if (media?.kind === "audio") return `<audio class="tr-audio" controls preload="none" src="${escapeHtml(media.src)}"${titleAttr}></audio>`;
 			if (media?.kind === "image") return `<img class="tr-img" src="${escapeHtml(media.src)}" alt="${escapeHtml(text ?? "")}"${titleAttr}>`;
 			return escapeHtml(text ?? "");
 		},

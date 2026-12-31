@@ -26,6 +26,12 @@ Start a session and use `/collab view` for the read-only link. The relay remains
 - Arming needs one click (browser autoplay policy). Once armed, new events narrate automatically; reconnecting never re-recites the transcript, only the number of events recovered during the gap.
 - If the browser has no `speechSynthesis`, the monitor reports **No speech in this browser** and still records events.
 
+## Guest images & feed audio
+
+The composer accepts image attachments — paste, the picture button, or drag-and-drop, up to four per prompt. Oversized images are resized in the browser (longest side 1600 px, JPEG ladder) so they stay under the host's 1 MB replication ceiling and survive the round trip into the transcript; rejected files surface as toasts. Attachments ride the collab prompt frame's existing `images` field, so the host model receives them as image blocks with no OMP-side change.
+
+The feed renders audio inline: ```` ```mp3 ````/```` ```wav ````/```` ```audio ```` fences (magic-number sniffing for bare ```` ```audio ````) and `![…](…)` links with `data:audio/*` or `http(s)` audio URLs play in a native `<audio>` player. Videos and multi-megabyte media never travel as bytes through the relay — the host replicates text and small images only — so host them at a URL (the page already embeds `http(s)` image/video links) and paste the link.
+
 ## Privacy
 
 This repository and the static app are public. The app does not upload session transcripts to GitHub Pages: the browser connects to OMP's relay, and Collab encrypts session content before sending it. Keep the generated Collab link private; the room key is in its URL fragment and the link grants the access level it was created with. The custom page does not load OMP's analytics script.

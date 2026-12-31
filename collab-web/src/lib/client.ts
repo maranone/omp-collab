@@ -19,6 +19,7 @@ import type {
 	CollabUiRequest,
 	CollabUiResponseValue,
 	HostFrame,
+	ImageContent,
 	SessionEntry,
 	SessionHeader,
 	SessionState,
@@ -217,8 +218,15 @@ export class GuestClient {
 		return this.#snapshot;
 	}
 
-	sendPrompt(text: string): void {
-		this.#socket.send({ t: "prompt", text });
+	/** Sends a prompt; `images` rides the prompt frame's optional `images` field and is omitted when empty. */
+	sendPrompt(text: string, images?: ImageContent[]): void {
+		this.#socket.send(images !== undefined && images.length > 0 ? { t: "prompt", text, images } : { t: "prompt", text });
+	}
+
+	/** Local UI feedback (composer rejections, encoding failures) on the snapshot toast channel. */
+	notify(level: Notice["level"], message: string): void {
+		this.#pushNotice(level, message);
+		this.#commit();
 	}
 
 	sendUiResponse(reqId: number, value?: CollabUiResponseValue): void {

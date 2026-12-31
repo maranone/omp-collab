@@ -283,6 +283,20 @@ describe("Feed media", () => {
 		expect(clip).toContain('<video class="tr-video" controls preload="metadata" src="https://host.test/a.mp4">');
 	});
 
+	it("renders audio players for audio fences, data URIs, and http(s) audio URLs", () => {
+		const fence = renderMarkdown("```wav\nUklGRg==\n```");
+		expect(fence).toContain('<audio class="tr-audio" controls preload="none" src="data:audio/wav;base64,UklGRg=="></audio>');
+
+		const sniffed = renderMarkdown("```audio\nT2B1Uw==\n```");
+		expect(sniffed).toContain('src="data:audio/opus;base64,T2B1Uw=="');
+
+		const dataUri = renderMarkdown("![voice note](data:audio/ogg;base64,T2B1Uw==)");
+		expect(dataUri).toContain('<audio class="tr-audio" controls preload="none" src="data:audio/ogg;base64,T2B1Uw==">');
+
+		const hosted = renderMarkdown("![recording](https://host.test/a.mp3)");
+		expect(hosted).toContain('<audio class="tr-audio" controls preload="none" src="https://host.test/a.mp3">');
+	});
+
 	it("refuses non-media data URIs and script links in image positions", () => {
 		const htmlText = renderMarkdown('![x](data:text/html,<b>hi</b>)');
 		expect(htmlText).not.toContain("<img");

@@ -22,6 +22,18 @@ export function fmtTokens(n: number): string {
 	return `${m >= 100 ? Math.round(m) : m.toFixed(1)}M`;
 }
 
+/** "847 B", "12.3 KB", "1.5 MB" — decimal units, as file pickers label them. */
+export function fmtBytes(n: number): string {
+	if (!Number.isFinite(n) || n < 0) return "0 B";
+	if (n < 1000) return `${Math.round(n)} B`;
+	if (n < 1_000_000) {
+		const k = n / 1000;
+		return `${k >= 100 ? Math.round(k) : k.toFixed(1)} KB`;
+	}
+	const m = n / 1_000_000;
+	return `${m >= 100 ? Math.round(m) : m.toFixed(1)} MB`;
+}
+
 /** "$0.004", "$0.42", "$4.20" — tolerant of non-finite input. */
 export function fmtCost(usd: number): string {
 	if (!Number.isFinite(usd) || usd <= 0) return "$0.00";
