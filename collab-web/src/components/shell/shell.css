@@ -221,6 +221,10 @@
 	border-color: transparent;
 }
 
+.sh-dictate-on {
+	color: var(--accent);
+}
+
 .sh-btn-on {
 	color: var(--fg);
 	background: var(--selected);

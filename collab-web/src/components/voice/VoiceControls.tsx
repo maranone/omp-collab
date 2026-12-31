@@ -39,7 +39,7 @@ function statusLabel(stats: VoiceStats): string {
 
 /** `<select>` values are strings; anything unrecognized falls back to the default tier. */
 function verbosityFrom(value: string): VoiceVerbosity {
-	if (value === "minimal" || value === "verbose") return value;
+	if (value === "replies" || value === "minimal" || value === "verbose") return value;
 	return "normal";
 }
 
@@ -211,11 +211,19 @@ export function VoiceControls({ monitor }: VoiceControlsProps): ReactNode {
 							value={settings.verbosity}
 							onChange={e => monitor.updateSettings({ verbosity: verbosityFrom(e.target.value) })}
 						>
+							<option value="replies">replies only</option>
 							<option value="minimal">milestones only</option>
 							<option value="normal">normal (transitions)</option>
 							<option value="verbose">detailed (progress)</option>
 						</select>
 					</label>
+					{settings.verbosity === "replies" && (
+						<p className="vc-hint">
+							Only the agent's real replies are spoken — the final text closing each turn, plus errors.
+							Intermediate messages, tool transitions and progress stay recorded; use Read in detail to hear
+							them.
+						</p>
+					)}
 					{settings.verbosity === "minimal" && (
 						<p className="vc-hint">
 							Only milestones are spoken: the verdict closing each turn ("Turn complete. verdict: what the agent

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import type { KeyboardEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GuestClient } from "../src/lib/client";
@@ -85,6 +85,31 @@ describe("Composer image attachments", () => {
 		const html = renderToStaticMarkup(<Composer {...props(null)} readOnly />);
 
 		expect(html).not.toContain("attach image");
+	});
+});
+
+describe("Composer dictation button", () => {
+	const NativeWindow = Reflect.get(globalThis, "window");
+
+	afterEach(() => {
+		if (NativeWindow === undefined) Reflect.deleteProperty(globalThis, "window");
+		else Object.defineProperty(globalThis, "window", { configurable: true, value: NativeWindow });
+	});
+
+	it("is disabled with a clear title when the browser has no speech recognition", () => {
+		Reflect.deleteProperty(globalThis, "window");
+		const html = renderToStaticMarkup(<Composer {...props(null)} />);
+		const at = html.indexOf("dictation not supported in this browser");
+		expect(at).toBeGreaterThan(-1);
+		expect(html.slice(Math.max(0, at - 200), at)).toContain("disabled");
+	});
+
+	it("is enabled and labelled when SpeechRecognition exists", () => {
+		Object.defineProperty(globalThis, "window", { configurable: true, value: { SpeechRecognition: class {} } });
+		const html = renderToStaticMarkup(<Composer {...props(null)} />);
+		const at = html.indexOf("dictate (speech to text)");
+		expect(at).toBeGreaterThan(-1);
+		expect(html.slice(Math.max(0, at - 200), at)).not.toContain("disabled");
 	});
 });
 

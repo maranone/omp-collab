@@ -81,18 +81,19 @@ export type VoiceEngineStatus = "off" | "idle" | "speaking" | "paused" | "error"
 /**
  * Narration density.
  *
+ * - `replies`: only the real replies — the final text closing each turn, plus errors.
  * - `minimal`: milestones only — turn verdict, errors, compaction, subagent lifecycle, reconnection, ui-request.
  * - `normal`: every interaction start and end.
  * - `verbose`: also in-progress tool output and subagent progress.
  */
-export type VoiceVerbosity = "minimal" | "normal" | "verbose";
+export type VoiceVerbosity = "replies" | "minimal" | "normal" | "verbose";
 
 export interface VoiceSettings {
 	/** Persisted preference for speaking user messages (activation still requires a gesture). */
 	speakUserMessages: boolean;
 	/** Speak assistant thinking blocks. Off by default; all content stays in the registry. */
 	speakThinking: boolean;
-	/** "minimal" speaks milestones only; "normal" every transition; "verbose" adds progress. */
+	/** "replies" speaks only real replies; "minimal" milestones; "normal" every transition; "verbose" adds progress. */
 	verbosity: VoiceVerbosity;
 	/** SpeechSynthesis rate; 0.8–1.8. */
 	rate: number;
@@ -111,7 +112,7 @@ export interface VoiceSettings {
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 	speakUserMessages: true,
 	speakThinking: false,
-	verbosity: "normal",
+	verbosity: "replies",
 	rate: 1.15,
 	voiceName: null,
 	historyReadCount: 50,

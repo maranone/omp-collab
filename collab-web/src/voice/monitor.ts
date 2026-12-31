@@ -18,7 +18,7 @@ import type { HostFrame } from "@oh-my-pi/pi-wire";
 import type { ConnectionPhase, GuestClient } from "../lib/client";
 import { VoiceEventAdapter } from "./event-adapter";
 import { fnv1a } from "./event-diff";
-import { sessionVoice, verdictVoice } from "./speech-format";
+import { sessionVoice, verdictVoice, voiceNormalize } from "./speech-format";
 import { SpeechEngine, ttsAvailable, WebSpeechBackend, type TtsBackend, type VoiceSpec } from "./speech-engine";
 import { SpeechQueue } from "./speech-queue";
 import {
@@ -29,7 +29,7 @@ import {
 	type VoiceRecord,
 	VoiceRecordStore,
 } from "./speech-storage";
-import { isMilestone, isMilestoneItem } from "./significance";
+import { isMilestone, isMilestoneItem, isReply, isReplyItem } from "./significance";
 import type { VoiceCategory, VoiceEngineStatus, VoiceEvent, VoiceItem, VoiceSettings, VoiceStats } from "./types";
 
 export interface VoiceMonitorOptions {
@@ -168,9 +168,10 @@ export class VoiceMonitor {
 		// queue's id-dedup only guards against transport resync duplicates.
 		// `minimal` re-narrates milestones only; the full-detail read is the
 		// escape hatch for what milestones mode silenced, so it never filters.
+		const gate = this.#narrationGate();
 		const selected = this.#registry
 			.slice(this.#registry.length - n)
-			.filter(event => useDetail || this.#settings.verbosity !== "minimal" || isMilestone(event));
+			.filter(event => useDetail || gate === null || gate(event));
 		const events = selected.map(event => ({
 			...event,
 			id: `hist:${event.id}:${++this.#seq}`,
@@ -196,11 +197,11 @@ export class VoiceMonitor {
 		Object.assign(this.#settings, patch);
 		this.#settings.rate = Math.min(2, Math.max(0.5, this.#settings.rate));
 		saveVoiceSettings(this.#settings);
-		if (patch.verbosity === "minimal") {
+		if (patch.verbosity === "minimal" || patch.verbosity === "replies") {
 			// The switch takes effect immediately: chatter already queued under a
 			// denser setting is dropped (each recorded as skipped) rather than
-			// spoken. Items that are milestones keep their slot.
-			this.#queue.prunePending(item => isMilestoneItem(item));
+			// spoken. Items that survive the new gate keep their slot.
+			this.#queue.prunePending(patch.verbosity === "replies" ? isReplyItem : isMilestoneItem);
 		}
 		if (patch.persistRecords === true && !this.#recordStore.available && !this.#recordStore.failed) {
 			this.#storageBroken = false;
@@ -314,11 +315,12 @@ export class VoiceMonitor {
 		// from "now", never from a recital of everything registered while off.
 		if (this.#armed) {
 			let narratable = events;
-			if (this.#settings.verbosity === "minimal") {
-				// Milestones only; the registry above keeps every event, so the
+			const gate = this.#narrationGate();
+			if (gate !== null) {
+				// Gated modes; the registry above keeps every event, so the
 				// dropped ones are still readable through the detail actions.
 				narratable = events
-					.filter(event => isMilestone(event))
+					.filter(gate)
 					.map(event => ({
 						...event,
 						text: this.#narrationText(event),
@@ -329,15 +331,25 @@ export class VoiceMonitor {
 		this.#refreshStats();
 	}
 
+	/** Events allowed onto the spoken queue under the current verbosity. */
+	#narrationGate(): ((event: VoiceEvent) => boolean) | null {
+		if (this.#settings.verbosity === "replies") return isReply;
+		if (this.#settings.verbosity === "minimal") return isMilestone;
+		return null;
+	}
+
 	/**
-	 * Spoken text for a recorded event. `minimal` turns a turn close into its
-	 * verdict headline; `useDetail` speaks the full payload instead of the
-	 * short line (the "read in detail" action).
+	 * Spoken text for a recorded event. `replies` speaks the turn's final text
+	 * verbatim; `minimal` turns a turn close into its verdict headline;
+	 * `useDetail` speaks the full payload instead of the short line (the "read
+	 * in detail" action).
 	 */
 	#narrationText(event: VoiceEvent, useDetail = false): string {
 		if (useDetail) return event.detail ?? event.text;
-		if (this.#settings.verbosity === "minimal" && event.category === "turn-end" && event.detail !== undefined)
-			return verdictVoice(event.detail);
+		if (event.category === "turn-end" && event.detail !== undefined) {
+			if (this.#settings.verbosity === "replies") return voiceNormalize(event.detail);
+			if (this.#settings.verbosity === "minimal") return verdictVoice(event.detail);
+		}
 		return event.text;
 	}
 

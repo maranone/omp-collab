@@ -55,7 +55,9 @@ function harness(options: { persist?: boolean; hang?: boolean } = {}): MonitorHa
 	const monitor = new VoiceMonitor(client, {
 		backend,
 		recordStore: store,
-		settings: { ...DEFAULT_VOICE_SETTINGS, persistRecords: options.persist ?? false },
+		// Mechanics tests pin the transition-heavy default; the product default
+		// moved to "replies" (gating covered in voice-replies.test.ts).
+		settings: { ...DEFAULT_VOICE_SETTINGS, verbosity: "normal", persistRecords: options.persist ?? false },
 	});
 	return { client, monitor, store, backend };
 }

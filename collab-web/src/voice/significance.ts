@@ -52,3 +52,24 @@ export function isMilestoneItem(item: Pick<VoiceItem, "category" | "level">): bo
 	if (isFailure(item.level)) return true;
 	return item.category === "turn-end" || MILESTONE_CATEGORIES[item.category] === true;
 }
+
+/**
+ * True when `event` is the turn's real reply: the final assistant text the
+ * adapter attached to the turn close, plus failures (they are signals, not
+ * intermediate chatter). Everything else — intermediate assistant text, tool
+ * transitions, subagent progress, lifecycle notices — stays silent in
+ * `verbosity: "replies"` mode while remaining in the registry.
+ */
+export function isReply(event: VoiceEvent): boolean {
+	if (isFailure(event.level)) return true;
+	return event.category === "turn-end" && event.detail !== undefined;
+}
+
+/**
+ * Queue-side view: a queued item carries no `detail`, but under replies mode
+ * only turn closes ever reach the queue, so the category alone identifies it.
+ */
+export function isReplyItem(item: Pick<VoiceItem, "category" | "level">): boolean {
+	if (isFailure(item.level)) return true;
+	return item.category === "turn-end";
+}

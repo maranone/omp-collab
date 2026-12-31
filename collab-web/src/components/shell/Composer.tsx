@@ -1,8 +1,15 @@
 import type { CollabUiRequest } from "@oh-my-pi/pi-wire";
-import { ImagePlus, SendHorizontal, Square, X } from "lucide-react";
+import { ImagePlus, Mic, SendHorizontal, Square, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { classifyImageFile, encodeImageFile, MAX_ATTACHMENTS, type EncodedAttachment } from "../../lib/attachments";
+import {
+	dictationSupported,
+	joinSpoken,
+	speechRecognitionCtor,
+	type SpeechRecognitionEventLike,
+	type SpeechRecognitionLike,
+} from "../../lib/dictation";
 import type { ConnectionPhase, GuestClient } from "../../lib/client";
 import { fmtBytes } from "../../lib/format";
 
@@ -208,14 +215,64 @@ export const Composer = memo(function Composer({
 		setAttachments([]);
 	}, [attachments]);
 
+	const canDictate = dictationSupported();
+	const [dictating, setDictating] = useState(false);
+	const dictationRef = useRef<{ recog: SpeechRecognitionLike; base: string } | null>(null);
+
+	const stopDictation = useCallback((): void => {
+		const active = dictationRef.current;
+		dictationRef.current = null;
+		setDictating(false);
+		active?.recog.stop();
+	}, []);
+
+	const toggleDictation = useCallback((): void => {
+		if (dictationRef.current) {
+			stopDictation();
+			return;
+		}
+		const Ctor = speechRecognitionCtor();
+		if (!Ctor) return;
+		const recog = new Ctor();
+		recog.lang = navigator.language || "en-US";
+		recog.continuous = true;
+		recog.interimResults = true;
+		const state: { recog: SpeechRecognitionLike; base: string } = { recog, base: text };
+		recog.onresult = (event: SpeechRecognitionEventLike): void => {
+			let interim = "";
+			for (let i = event.resultIndex; i < event.results.length; i++) {
+				const result = event.results[i];
+				const transcript = result.item(0)?.transcript ?? "";
+				if (result.isFinal) state.base = joinSpoken(state.base, transcript);
+				else interim = joinSpoken(interim, transcript);
+			}
+			setText(joinSpoken(state.base, interim));
+		};
+		recog.onend = (): void => {
+			if (dictationRef.current?.recog === recog) {
+				dictationRef.current = null;
+				setDictating(false);
+				setText(state.base);
+			}
+		};
+		recog.onerror = (): void => stopDictation();
+		dictationRef.current = state;
+		setDictating(true);
+		recog.start();
+	}, [text, stopDictation]);
+
+	// Recognition outlives the component only if the tab unmounts mid-session.
+	useEffect(() => () => dictationRef.current?.recog.stop(), []);
+
 	const send = useCallback((): void => {
 		const trimmed = text.trim();
 		if (!live || readOnly) return;
 		if (!trimmed && attachments.length === 0) return;
+		stopDictation();
 		client.sendPrompt(trimmed, attachments.map(attachment => attachment.image));
 		setText("");
 		clearAttachments();
-	}, [client, live, readOnly, text, attachments, clearAttachments]);
+	}, [client, live, readOnly, text, attachments, clearAttachments, stopDictation]);
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
 		if (shouldSubmitOnEnter(e, composingRef.current)) {
@@ -369,6 +426,24 @@ export const Composer = memo(function Composer({
 							title="stop the current turn"
 						>
 							<Square size={11} /> <span className="sh-btn-label">Stop</span>
+						</button>
+					)}
+					{canPrompt && (
+						<button
+							type="button"
+							className={`sh-btn sh-btn-icon${dictating ? " sh-dictate-on" : ""}`}
+							onClick={toggleDictation}
+							disabled={!canDictate}
+							aria-pressed={dictating}
+							title={
+								dictating
+									? "stop dictation"
+									: canDictate
+										? "dictate (speech to text)"
+										: "dictation not supported in this browser"
+							}
+						>
+							<Mic size={14} />
 						</button>
 					)}
 					{canPrompt && (
